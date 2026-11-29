@@ -295,7 +295,7 @@ Hard rules. Never break these:
 4. Keep the strength of every claim. Words such as may, might, could, likely, most, many, few, all, always, should, must, at least, more than and less than stay, or become a word of the same kind. Keep every negation (not, no, never, n't, without).
 5. Tokens such as ⟦L1⟧ stand for protected text. Copy each one exactly, once, where it fits.
 6. Keep roughly the same length, within about 20%.
-7. Use ${spelling} spelling.
+7. ${spelling ? `Use ${spelling} spelling.` : 'Keep the author\u2019s own spelling. Do not change -ise to -ize or the reverse, and do not Americanise or Anglicise any word.'}
 
 Style:
 - Work on sentences, not vocabulary. Split or join sentences, move a clause, turn a noun phrase back into its verb ("carried out an assessment of" becomes "assessed"), cut words that carry nothing.
@@ -398,13 +398,32 @@ async function profileVoice(key, u, samples, timeoutMs) {
   return { summary: String(v.summary || '').slice(0, 300), rules };
 }
 
+/* -ise/-ize words that are spelled the same either side of the Atlantic */
+const ALWAYS_ISE = new Set(['advertise', 'advise', 'apprise', 'arise', 'chastise', 'circumcise', 'comprise', 'compromise',
+  'demise', 'despise', 'devise', 'disguise', 'disenfranchise', 'enfranchise', 'enterprise', 'excise', 'exercise',
+  'expertise', 'franchise', 'guise', 'improvise', 'incise', 'likewise', 'merchandise', 'otherwise', 'paradise',
+  'precise', 'concise', 'premise', 'promise', 'reprise', 'revise', 'supervise', 'surmise', 'surprise', 'televise', 'treatise']);
+const ALWAYS_IZE = new Set(['assize', 'capsize', 'maize', 'prize', 'seize', 'size']);
+const UK_US_PAIRS = [['colour', 'color'], ['favour', 'favor'], ['behaviour', 'behavior'], ['centre', 'center'],
+  ['travelled', 'traveled'], ['labour', 'labor'], ['honour', 'honor'], ['programme', 'program'], ['defence', 'defense'],
+  ['licence', 'license'], ['catalogue', 'catalog'], ['neighbourhood', 'neighborhood'], ['metre', 'meter'],
+  ['theatre', 'theater'], ['fibre', 'fiber'], ['moustache', 'mustache'], ['storey', 'story'], ['jewellery', 'jewelry'],
+  ['cancelled', 'canceled'], ['modelling', 'modeling'], ['enrolment', 'enrollment'], ['grey', 'gray']];
+
+/* 'UK', 'US', or null when the text gives no evidence either way */
 function detectSpelling(text) {
-  const t = new Set((String(text).toLowerCase().match(/[a-z]+/g) || []));
-  const uk = ['colour', 'favour', 'behaviour', 'organise', 'realise', 'analyse', 'centre', 'travelled', 'labour', 'honour',
-    'programme', 'defence', 'licence', 'catalogue', 'recognise', 'apologise', 'neighbourhood', 'neighbourhoods'];
-  const us = ['color', 'favor', 'behavior', 'organize', 'realize', 'analyze', 'center', 'traveled', 'labor', 'honor',
-    'program', 'defense', 'license', 'catalog', 'recognize', 'apologize', 'neighborhood', 'neighborhoods'];
-  return uk.filter((w) => t.has(w)).length > us.filter((w) => t.has(w)).length ? 'UK' : 'US';
+  const words = String(text).toLowerCase().match(/[a-z]+/g) || [];
+  const t = new Set(words);
+  let uk = 0, us = 0;
+  UK_US_PAIRS.forEach(([a, b]) => { if (t.has(a)) uk++; if (t.has(b)) us++; });
+  words.forEach((w) => {
+    if (ALWAYS_ISE.has(w) || ALWAYS_IZE.has(w)) return;
+    const m = /^.{4,}?(is|iz)(e|es|ed|ing|er|ers|ation|ations|able)$/.exec(w);
+    if (m) { if (m[1] === 'is') uk++; else us++; return; }
+    const y = /^.{3,}(ys|yz)(e|es|ed|ing)$/.exec(w);
+    if (y) { if (y[1] === 'ys') uk++; else us++; }
+  });
+  return uk === us ? null : (uk > us ? 'UK' : 'US');
 }
 
 // ---------------------------------------------------------------- Claude
@@ -512,7 +531,7 @@ module.exports = async (req, res) => {
   const samples = String(body.samples || '').split(/\s+/).slice(0, MAX_SAMPLE_WORDS).join(' ');
   // the author's own profile; failing that a raw sample; failing that the built-in plain-prose rules
   const profile = sent || (samples ? null : DEFAULT_PROFILE);
-  const spelling = body.spelling === 'UK' || body.spelling === 'US' ? body.spelling : detectSpelling(chunk);
+  const spelling = body.spelling === 'UK' || body.spelling === 'US' ? body.spelling : detectSpelling(`${before} ${chunk} ${after}`);
 
   const t0 = Date.now();
   const left = () => DEADLINE_MS - (Date.now() - t0);
