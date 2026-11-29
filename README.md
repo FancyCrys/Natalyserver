@@ -6,6 +6,7 @@ A little site for Nataly's final semester of sonography school, from Mohamed.
 - **Countdown:** counts down to the last day of the semester, with a new note every day. Turns into a graduation celebration when it hits zero (preview with `#celebrate` at the end of the URL).
 - **Study mode:** a practice set on vascular, small parts and MSK, plus **From my notes**, where Nataly uploads PowerPoint, Word, PDF, text or photos and the AI writes a quiz from them (`api/quiz.js`).
 - **Scan reader:** Nataly uploads a photo or screenshot of an ultrasound and the AI gives an educational second look: structures, findings, differentials and next steps (`api/scan.js`). Study aid only.
+- **Essay checker:** paste a student essay and Claude reads it three ways, giving an AI score (0-100%), a verdict and the passages behind it, with an optional comparison against the student's class writing (`api/essay.js`). Needs the Claude key. Settings were tested blind on 90 real student essays and 45 AI essays; no student essay was flagged.
 - **Checklist:** exams and competencies to tick off.
 
 The site opens with a lock screen (Nataly's inside-joke answer), and it has a link preview image and home-screen icons.
@@ -29,3 +30,5 @@ The quiz maker and scan reader work with an OpenAI key (preferred if set) or a C
 3. Redeploy (Deployments → ⋯ → Redeploy) so the functions pick it up.
 
 Optional: `OPENAI_MODEL` picks a specific OpenAI model. By default it tries `gpt-5.4-mini`, then `gpt-5-mini`, then `gpt-4.1-mini`, using the first one your account can access. `CLAUDE_MODEL` does the same for Claude (default `claude-sonnet-5-5`).
+
+The essay checker always uses Claude (`ANTHROPIC_API_KEY`), even when an OpenAI key is set, because its score thresholds were tested on Claude. It uses `claude-opus-5-5` by default; set `ESSAY_MODEL` to change it. Each check makes 3 calls (4 with class writing).
