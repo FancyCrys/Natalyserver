@@ -1116,28 +1116,52 @@ function huChunks(p){const flat=p.split(/\s+/).join(' ').trim(),n=esWords(flat);
   const k=Math.ceil(n/HU_CHUNK),target=n/k,out=[];let cur=[],c=0;
   huSentences(flat).forEach(s=>{const w=esWords(s);if(cur.length&&c+w>target*1.15&&out.length<k-1){out.push(cur.join(' '));cur=[];c=0}cur.push(s);c+=w});
   if(cur.length)out.push(cur.join(' '));return out}
-function huPlan(text){return text.replace(/\r\n?/g,'\n').split(/\n[ \t]*\n+/).map(b=>{const t=b.trim(),lines=t.split('\n').filter(x=>x.trim());
-  const keep=!t||esWords(t)<6||/^#/.test(t)||lines.every(l=>/^\s*([-*•]|\d+[.)])\s/.test(l));return keep?{keep:true,text:t}:{keep:false,chunks:huChunks(t)}}).filter(b=>b.text!==''||!b.keep)}
+function huPlan(text){let refs=false;
+  return text.replace(/\r\n?/g,'\n').split(/\n[ \t]*\n+/).map(b=>{const t=b.trim(),lines=t.split('\n').filter(x=>x.trim());
+  if(/^(references|bibliography|works cited|reference list)\b[:.]?$/i.test(t))refs=true;
+  const cite=/https?:\/\/|\bdoi\.org\b|\bdoi:/i.test(t)&&/\(\d{4}[a-z]?\)/.test(t);
+  const keep=refs||cite||!t||esWords(t)<6||/^#/.test(t)||lines.every(l=>/^\s*([-*•]|\d+[.)])\s/.test(l));
+  return keep?{keep:true,text:t}:{keep:false,chunks:huChunks(t)}}).filter(b=>b.text!==''||!b.keep)}
 function huDiff(a,b){const A=a.match(/\s+|[^\s]+/g)||[],B=b.match(/\s+|[^\s]+/g)||[],n=A.length,m=B.length,L=Array.from({length:n+1},()=>new Uint16Array(m+1));
   for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
   const box=el('div','hu-diff');let i=0,j=0;const add=(tag,t)=>{if(!t)return;const last=box.lastChild;if(last&&last.nodeName===tag.toUpperCase())last.textContent+=t;else box.append(tag==='#'?document.createTextNode(t):el(tag,null,t))};
   while(i<n&&j<m){if(A[i]===B[j]){add('#',A[i]);i++;j++}else if(L[i+1][j]>=L[i][j+1]){add('del',A[i]);i++}else{add('ins',B[j]);j++}}
   while(i<n)add('del',A[i++]);while(j<m)add('ins',B[j++]);return box}
 /* Pull paragraphs out of a PDF: a line gap clearly bigger than the usual one starts a new paragraph,
-   and a paragraph carries on across a page break unless the page ended a sentence. */
-async function huPdfText(f){await loadScript(PDFJS);const lib=window.pdfjsLib;lib.GlobalWorkerOptions.workerSrc=PDFW;
-  const doc=await lib.getDocument({data:await f.arrayBuffer()}).promise,paras=[];let cur='';
-  const push=()=>{const t=cur.replace(/\s+/g,' ').trim();if(t&&!/^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i.test(t))paras.push(t);cur=''};
+   a paragraph carries on across a page break unless the page ended a sentence, and a running header
+   or footer that repeats near the top or bottom of two or more pages is dropped. */
+function huUnspace(t){const tok=t.split(' ');if(tok.length<6)return t;
+  let single=0;for(const x of tok)if(x.length===1)single++;
+  if(single/tok.length<0.6)return t;
+  const out=[];let buf='';
+  for(const x of tok){if(x.length===1)buf+=x;else{if(buf){out.push(buf);buf=''}out.push(x)}}
+  if(buf)out.push(buf);return out.join(' ')}
+const huKey=t=>String(t).toLowerCase().replace(/\d+/g,'#').replace(/[^a-z#]/g,'');
+/* lines near the top or bottom edge of a page that repeat, page numbers aside, on two or more pages */
+function huRunning(pages){const seen={};
+  pages.forEach(p=>{const near=new Set();
+    p.lines.forEach(ln=>{if(huEdge(p,ln))near.add(huKey(ln.text))});
+    near.forEach(k=>{if(k)seen[k]=(seen[k]||0)+1})});
+  return ln=>{const k=huKey(ln.text);return(seen[k]||0)>1||/^(page)?#+(of)?#*$/.test(k)}}
+const huEdge=(p,ln)=>ln.y>p.H*0.88||ln.y<p.H*0.12;
+function huParas(pages){const drop=huRunning(pages),paras=[];let cur='';
+  const push=()=>{const t=cur.replace(/\s+/g,' ').trim();if(t)paras.push(t);cur=''};
   const add=t=>{if(!cur)cur=t;else if(/[A-Za-z]-$/.test(cur))cur+=t;else cur+=' '+t};
-  for(let i=1;i<=doc.numPages;i++){const tc=await (await doc.getPage(i)).getTextContent(),lines=[];let line=null;
+  pages.forEach(p=>{const keep=p.lines.filter(ln=>!(huEdge(p,ln)&&drop(ln)));
+    const gaps=[];for(let k=1;k<keep.length;k++){const g=keep[k-1].y-keep[k].y;if(g>0)gaps.push(g)}
+    gaps.sort((a,b)=>a-b);const med=gaps.length?gaps[Math.floor(gaps.length/2)]:0;
+    keep.forEach((ln,k)=>{const gap=k?keep[k-1].y-ln.y:0;if(k&&med&&(gap>med*1.45||gap<0))push();add(ln.text)});
+    if(/[.!?:"”)]$/.test(cur.trim()))push()});
+  push();return paras.join('\n\n')}
+async function huPdfText(f){await loadScript(PDFJS);const lib=window.pdfjsLib;lib.GlobalWorkerOptions.workerSrc=PDFW;
+  const doc=await lib.getDocument({data:await f.arrayBuffer()}).promise,pages=[];
+  for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i),tc=await pg.getTextContent();
+    const H=(pg.getViewport({scale:1})||{}).height||800,lines=[];let line=null;
     tc.items.forEach(it=>{if(!it.str)return;const y=it.transform[5],h=Math.abs(it.transform[3])||it.height||10;
       if(!line||Math.abs(line.y-y)>h*0.5){line={y,h,text:''};lines.push(line)}line.text+=it.str});
-    const gaps=[];for(let k=1;k<lines.length;k++){const g=lines[k-1].y-lines[k].y;if(g>0)gaps.push(g)}
-    gaps.sort((a,b)=>a-b);const med=gaps.length?gaps[Math.floor(gaps.length/2)]:0;
-    lines.forEach((ln,k)=>{const t=ln.text.replace(/\s+/g,' ').trim();if(!t)return;const gap=k?lines[k-1].y-ln.y:0;
-      if(k&&med&&(gap>med*1.45||gap<0))push();add(t)});
-    if(/[.!?:"”)]$/.test(cur.trim()))push()}
-  push();return paras.join('\n\n')}
+    lines.forEach(ln=>{ln.text=huUnspace(ln.text.replace(/\s+/g,' ').trim())});
+    pages.push({H,lines:lines.filter(l=>l.text)})}
+  return huParas(pages)}
 async function huReadFile(f){const n=(f.name||'').toLowerCase();hst('<span class="spin"></span>Reading '+f.name+'…');
   try{let t;if(n.endsWith('.pdf'))t=await huPdfText(f);else if(n.endsWith('.docx'))t=await docxText(f);else if(n.endsWith('.txt'))t=await f.text();
     else throw new Error(n.endsWith('.doc')?'That’s an old Word file (.doc). Save it as .docx or PDF, then try again.':'Choose a PDF, a Word file (.docx) or a .txt file.');
