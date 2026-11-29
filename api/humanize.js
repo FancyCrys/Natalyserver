@@ -263,6 +263,21 @@ const VOICE_STYLES = [
   'Follow the voice profile, staying at the shorter, plainer end of this author\'s range.',
   'Follow the voice profile, matching this author\'s longer and more developed sentences.',
 ];
+/* Used when no writing sample is given. These are rules for plain modern prose, not a copy of
+   anyone's writing: a sample belongs to whoever wrote it and is supplied by the person using the tool. */
+const DEFAULT_PROFILE = {
+  summary: 'Plain modern prose: concrete subjects, working verbs, sentences that vary in length.',
+  rules: [
+    'Vary sentence length. Most sentences run 10 to 20 words; let a short one carry a point on its own.',
+    'Give each sentence a concrete subject that does something. Prefer the active voice.',
+    'Turn nominalisations back into verbs: "carried out an assessment of" becomes "assessed".',
+    'Use the plainest word that is exact. Never reach for a rarer synonym.',
+    'Open most sentences with the subject. Front a subordinate clause only where it earns the emphasis.',
+    'Cut words that carry nothing, and do not restate the previous sentence in other words.',
+    'Prefer a full stop to a semicolon. Use a colon to introduce, and dashes rarely.',
+    'Do not signpost the writing ("This essay will", "As mentioned above").',
+  ],
+};
 const TONES = {
   neutral: '',
   casual: 'Tone: relaxed and friendly, contractions welcome.',
@@ -300,7 +315,8 @@ Return only the rewritten passage inside <rewrite></rewrite> tags, with no comme
 function rewritePrompt(chunk, variant, samples, before, after, profile) {
   const parts = [(profile ? VOICE_STYLES : STYLES)[variant % N_CANDIDATES]];
   if (profile) {
-    parts.push(`Write in this author's voice. These rules come from a sample of their own writing and outrank the style note above, except where they would change what the passage says:\n${
+    parts.push(`${profile.author ? "Write in this author's voice. These rules come from a sample of their own writing and outrank"
+      : 'Write to these rules. They outrank'} the style note above, except where they would change what the passage says:\n${
       profile.rules.map((r) => `- ${r}`).join('\n')}${profile.summary ? `\nIn short: ${profile.summary}` : ''}`);
   } else if (samples) {
     parts.push(`A sample of the author's own writing. Match their voice, not their content:\n<sample>\n${samples}\n</sample>`);
@@ -476,6 +492,7 @@ module.exports = async (req, res) => {
     const pu = usage();
     try {
       const prof = await profileVoice(key, pu, sample, 40000);
+      prof.author = true;
       const pp = PRICES[pu.model];
       return res.status(200).json({ profile: prof, usage: { calls: pu.calls, input: pu.input, output: pu.output, model: pu.model,
         cost: pp ? (pu.input * pp[0] + pu.output * pp[1]) / 1e6 : null } });
@@ -486,13 +503,15 @@ module.exports = async (req, res) => {
   if (!chunk) return res.status(400).json({ error: 'No text.' });
   if (wordCount(chunk) > MAX_WORDS) return res.status(400).json({ error: `Send at most ${MAX_WORDS} words at a time.` });
   const tone = TONES[body.tone] != null ? body.tone : 'neutral';
-  const profile = body.profile && Array.isArray(body.profile.rules) && body.profile.rules.length
+  const sent = body.profile && Array.isArray(body.profile.rules) && body.profile.rules.length
     ? { summary: String(body.profile.summary || '').slice(0, 300),
-        rules: body.profile.rules.slice(0, 12).map((r) => String(r).slice(0, 200)).filter(Boolean) }
+        rules: body.profile.rules.slice(0, 12).map((r) => String(r).slice(0, 200)).filter(Boolean), author: true }
     : null;
   const before = String(body.before || '').slice(0, 1500);
   const after = String(body.after || '').slice(0, 1500);
   const samples = String(body.samples || '').split(/\s+/).slice(0, MAX_SAMPLE_WORDS).join(' ');
+  // the author's own profile; failing that a raw sample; failing that the built-in plain-prose rules
+  const profile = sent || (samples ? null : DEFAULT_PROFILE);
   const spelling = body.spelling === 'UK' || body.spelling === 'US' ? body.spelling : detectSpelling(chunk);
 
   const t0 = Date.now();
@@ -587,4 +606,4 @@ module.exports = async (req, res) => {
   return done('kept_original', locked);
 };
 
-module.exports._test = { polishPrompt, systemPrompt, rewritePrompt, profileVoice, VOICE_STYLES, lock, restore, sentences, ruleChecks, stripFiller, score, numbers, extract, detectSpelling };
+module.exports._test = { polishPrompt, systemPrompt, rewritePrompt, DEFAULT_PROFILE, profileVoice, VOICE_STYLES, lock, restore, sentences, ruleChecks, stripFiller, score, numbers, extract, detectSpelling };

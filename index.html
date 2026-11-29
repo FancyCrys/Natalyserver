@@ -490,7 +490,7 @@ p{margin:0}
         <div class="field"><label for="huTone" class="small">Tone</label>
           <select id="huTone"><option value="neutral">Neutral</option><option value="casual">Casual</option><option value="professional">Professional</option><option value="academic">Academic</option></select></div>
         <details class="hu-voice"><summary>Match a writing voice (optional) — paste 40+ words</summary>
-          <div class="field"><label for="huVoice" class="small">Paste a few paragraphs of the author’s own writing — at least 40 words, up to about 800. It is read once, turned into a set of style rules, and every paragraph is then rewritten to match. The voice is copied, never the content.</label>
+          <div class="field"><label for="huVoice" class="small">Paste a few paragraphs of the author’s own writing — at least 40 words, up to about 800. It is read once, turned into a set of style rules, and every paragraph is then rewritten to match. The voice is copied, never the content. What you paste stays in this browser and is remembered for next time. With nothing here, the rewrite follows built-in rules for plain prose.</label>
             <textarea id="huVoice" rows="5"></textarea></div></details>
         <div class="row"><button class="btn primary" id="huGo">Humanize</button></div>
         <p class="status" id="huStatus" aria-live="polite"></p>
@@ -1170,6 +1170,9 @@ async function huReadFile(f){const n=(f.name||'').toLowerCase();hst('<span class
     $('#huText').value=t;$('#huText').dispatchEvent(new Event('input'));const w=esWords(t);
     hst('Loaded '+f.name+' ('+w+' words). '+(w>HU_MAX_WORDS?'That’s more than '+HU_MAX_WORDS+' words, so cut it down before you press Humanize.':'Check the paragraphs look right, then press Humanize.'),w>HU_MAX_WORDS?'err':'ok')}
   catch(e){hst(e.message||'That file couldn’t be read. Paste the text instead.','err')}}
+(()=>{const v=$('#huVoice'),saved=store.get('nataly-voice','');
+  if(saved){v.value=saved;const d=v.closest('details');if(d)d.open=true}
+  v.addEventListener('input',()=>store.set('nataly-voice',v.value.slice(0,12000)))})();
 $('#huFile').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f)huReadFile(f);e.target.value=''});
 (()=>{const d=$('#huDrop');['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over')}));['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('over')}));d.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)huReadFile(f)})})();
 const HU_STATUS={rewritten:['student','Rewritten'],repaired:['student','Rewritten after a fix'],kept_original:['some','Kept as written'],passed_through:['unsure','Not rewritten']};
@@ -1217,7 +1220,7 @@ $('#huGo').onclick=async()=>{const text=$('#huText').value.trim(),n=esWords(text
       if(xs.length===1){parts.push(xs[0]);return}
       const order=['kept_original','repaired','rewritten'],worst=xs.reduce((a,x)=>order.indexOf(x.status)<order.indexOf(a)?x.status:a,'rewritten');
       parts.push({status:worst,original:xs.map(x=>x.original).join(' '),final:xs.map(x=>x.final).join(' '),scoreBefore:xs.reduce((a,x)=>a+x.scoreBefore,0)/xs.length,scoreAfter:xs.reduce((a,x)=>a+x.scoreAfter,0)/xs.length,history:xs.flatMap(x=>x.history||[]),error:xs.map(x=>x.error).filter(Boolean)[0]})});
-    hst(profile?'Done. Voice matched: '+profile.summary:'Done.','ok');showHuman(parts,usage);$('#huResult').scrollIntoView({behavior:'smooth',block:'start'})}
+    hst(profile?'Done. Voice matched: '+profile.summary:'Done. No voice sample, so the built-in plain-prose rules were used.','ok');showHuman(parts,usage);$('#huResult').scrollIntoView({behavior:'smooth',block:'start'})}
   catch(err){hst(err.message||'Something went wrong. Try again.','err')}
   finally{btn.disabled=false}};
 
