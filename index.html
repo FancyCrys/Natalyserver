@@ -246,8 +246,6 @@ p{margin:0}
 .install strong{color:var(--fg)}
 .install .x{margin-left:auto;background:none;border:0;color:var(--muted);font-size:18px;cursor:pointer;padding:0 4px;line-height:1}
 /* essay checker */
-#p-essay details summary{cursor:pointer;color:var(--muted);font-size:14px}
-#p-essay details textarea{margin-top:8px}
 .es-top{display:flex;gap:16px;align-items:stretch;flex-wrap:wrap}
 .es-score{flex:none;min-width:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px solid var(--muted);border-radius:12px;padding:10px 12px;color:var(--muted)}
 .es-score b{font-family:var(--f-mono);font-size:38px;line-height:1;font-weight:600}
@@ -458,8 +456,6 @@ p{margin:0}
         <div class="field"><label for="esText" class="small">Student essay</label>
           <textarea id="esText" rows="12" placeholder="Paste the essay here. Leave the student's name off."></textarea>
           <span class="small" id="esCount">0 words</span></div>
-        <details><summary>Add something this student wrote in class (strongest check)</summary>
-          <label for="esEarlier" class="sr">Class writing</label><textarea id="esEarlier" rows="6" placeholder="60 words or more, written in class"></textarea></details>
         <div class="row"><button class="btn primary" id="esCheck">Check this essay</button></div>
         <p class="status" id="esStatus" aria-live="polite"></p>
       </div>
@@ -1022,7 +1018,7 @@ function est(html,cls){const g=$('#esStatus');g.className='status'+(cls?' '+cls:
 const ES_BANDS={
   strong:['Strong signs of AI writing','Talk to the student before anything else. Ask them to explain the essay in their own words, and ask for drafts, notes or version history. This result is not proof.'],
   some:['Some signs of AI writing','Worth a conversation. This is the pattern of AI text that was edited or written to sound like a student, but the evidence is weaker. Ask the questions below and compare with the student’s class work. This result is not proof.'],
-  mixed:['Mixed signs','There is no conclusion to draw from this. If you still have doubts, compare the essay with something written in class.'],
+  mixed:['Mixed signs','There is no conclusion to draw from this. If you still have doubts, ask the student to talk you through their essay.'],
   few:['Few signs of AI writing','Nothing here suggests AI wrote this. Edited or paraphrased AI text can slip through, so weigh this against what you know of the student.']};
 function esLean(p){if(p==null)return['unsure','No answer'];if(p>=0.6)return['ai','Leans AI'];if(p>=0.35)return['some','Some AI signs'];if(p<=0.25)return['student','Leans student'];return['unsure','Unsure']}
 function esNorm(s){let out='',map=[],sp=false;for(let i=0;i<s.length;i++){let ch=s[i];if(/\s/.test(ch)){if(sp)continue;ch=' ';sp=true}else sp=false;
@@ -1055,12 +1051,12 @@ function showEssay(r){const box=$('#esResult');box.innerHTML='';const b=ES_BANDS
   if(marks.length){marks.sort((a,b)=>a.start-b.start);const kept=[];let last=0;marks.forEach(m=>{if(m.start>=last){kept.push(m);last=m.end}});
     const es=el('div','es-essay');let pos=0;kept.forEach(m=>{if(m.start>pos)es.append(document.createTextNode(r.essay.slice(pos,m.start)));const mk=el('mark',m.kind,r.essay.slice(m.start,m.end));mk.append(el('sup',null,m.k));es.append(mk);pos=m.end});
     if(pos<r.essay.length)es.append(document.createTextNode(r.essay.slice(pos)));box.append(sec('The essay, marked up',es))}
-  const rr=el('div','row'),nb=el('button','btn','Check another essay');nb.type='button';nb.onclick=()=>{$('#esText').value='';$('#esEarlier').value='';$('#esText').dispatchEvent(new Event('input'));box.hidden=true;box.innerHTML='';est('');$('#p-essay').scrollIntoView({behavior:'smooth',block:'start'})};rr.append(nb);box.append(rr);
+  const rr=el('div','row'),nb=el('button','btn','Check another essay');nb.type='button';nb.onclick=()=>{$('#esText').value='';$('#esText').dispatchEvent(new Event('input'));box.hidden=true;box.innerHTML='';est('');$('#p-essay').scrollIntoView({behavior:'smooth',block:'start'})};rr.append(nb);box.append(rr);
   box.hidden=false}
 $('#esCheck').onclick=async()=>{const essay=$('#esText').value.trim(),n=esWords(essay);
   if(n<100){est('That’s '+n+' words. Paste at least 100. Shorter texts can’t be judged reliably.','err');return}
   const btn=$('#esCheck');btn.disabled=true;est('<span class="spin"></span>Reading the essay three ways. This takes about 20 to 50 seconds…');
-  try{const r=await fetch('/api/essay',{method:'POST',headers:{'content-type':'application/json','x-nataly-pass':store.get('nataly-pass','teezakb5at')},body:JSON.stringify({essay,earlier:$('#esEarlier').value})});
+  try{const r=await fetch('/api/essay',{method:'POST',headers:{'content-type':'application/json','x-nataly-pass':store.get('nataly-pass','teezakb5at')},body:JSON.stringify({essay})});
     if(r.status===404||r.status===405)throw new Error('The essay checker only works on the live website, not in this preview.');
     let data={};try{data=await r.json()}catch(e){}
     if(!r.ok)throw new Error(data.error||'The essay checker had a problem ('+r.status+'). Try again.');
