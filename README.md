@@ -32,6 +32,6 @@ The quiz maker and scan reader work with an OpenAI key (preferred if set) or a C
 
 Optional: `OPENAI_MODEL` picks a specific OpenAI model. By default it tries `gpt-5.4-mini`, then `gpt-5-mini`, then `gpt-4.1-mini`, using the first one your account can access. `CLAUDE_MODEL` does the same for Claude (default `claude-sonnet-5-5`).
 
-The humanizer always uses Claude (`ANTHROPIC_API_KEY`). It uses `claude-fable-5-2` by default and falls back to `claude-opus-5-5`, then `claude-sonnet-5-5`; set `HUMANIZE_MODEL` to change it. `HUMANIZE_EFFORT` (default `low`) and `JUDGE_EFFORT` (default `medium`) set how long Claude thinks. Each paragraph makes 4 to 7 calls, about $0.05 to $0.15 with the default model.
+The humanizer always uses Claude (`ANTHROPIC_API_KEY`). It uses `claude-fable-5-2` by default and falls back to `claude-opus-5-5`, then `claude-sonnet-5-5`; set `HUMANIZE_MODEL` to change it. `HUMANIZE_EFFORT` (default `low`) and `JUDGE_EFFORT` (default `medium`) set how long Claude thinks. Each paragraph makes 6 to 8 calls, about $0.05 to $0.17 with the default model: four rewrites, a check of the best two for changed meaning and unnatural wording, and one fix-up round when the check finds something.
 
 The AI checker always uses Claude (`ANTHROPIC_API_KEY`), even when an OpenAI key is set, because its score thresholds were tested on Claude. It uses `claude-opus-5-5` by default; set `ESSAY_MODEL` to change it. Each check makes 3 calls.
