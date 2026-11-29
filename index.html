@@ -270,6 +270,16 @@ p{margin:0}
 .es-essay mark.ai{background:var(--amber)}.es-essay mark.st{background:var(--ok)}
 .es-essay mark sup{font-family:var(--f-mono);font-size:10px;font-weight:600;margin-left:2px}
 .es-note{border-left:2px solid var(--amber);padding-left:12px;font-size:14px}
+/* humanizer */
+.hu-text{background:var(--screen);border:1px solid var(--line);border-radius:10px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7;max-height:480px;overflow-y:auto}
+.hu-chg{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+.hu-chg-top{display:flex;justify-content:space-between;align-items:baseline;gap:6px 10px;flex-wrap:wrap}
+.hu-diff{font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.hu-diff del{color:var(--bad);text-decoration:line-through;text-decoration-thickness:1px;margin-right:.3em}
+.hu-diff ins{color:var(--ok);text-decoration:none;font-weight:600}
+.hu-why{font-size:13px;color:var(--muted);margin:0;padding-left:18px}
+.hu-voice summary{cursor:pointer;font-size:14px;color:var(--muted)}
+.hu-voice[open] summary{margin-bottom:6px}
 /* lock */
 .lock{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;overflow-y:auto;padding-block:max(24px,env(safe-area-inset-top,0px)) max(24px,env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .lock-box{margin:auto;max-width:420px;width:100%;display:flex;flex-direction:column;gap:16px}
@@ -306,7 +316,7 @@ p{margin:0}
   <header>
     <div class="dicom"><span>Pt: Nataly</span><span>Op: Mohamed</span><span>Exam: Final semester</span><span id="hdrDate"></span></div>
     <h1>For <em>Nataly</em>, future sonographer</h1>
-    <p class="sub">Eight scans to find, a countdown to the finish line, study help for the boring nights, a scan reader, an AI checker, and a checklist to tick off.</p>
+    <p class="sub">Eight scans to find, a countdown to the finish line, study help for the boring nights, a scan reader, an AI checker, a humanizer, and a checklist to tick off.</p>
   </header>
 
   <nav class="tabs" role="tablist">
@@ -316,6 +326,7 @@ p{margin:0}
     <button class="tab" role="tab" id="t-study" data-tab="study" aria-selected="false">Study mode</button>
     <button class="tab" role="tab" id="t-reader" data-tab="reader" aria-selected="false">Scan reader</button>
     <button class="tab" role="tab" id="t-essay" data-tab="essay" aria-selected="false">AI checker</button>
+    <button class="tab" role="tab" id="t-humanize" data-tab="humanize" aria-selected="false">Humanizer</button>
     <button class="tab" role="tab" id="t-checklist" data-tab="checklist" aria-selected="false">Checklist</button>
   </nav>
 
@@ -464,6 +475,28 @@ p{margin:0}
     </div>
   </section>
 
+  <!-- HUMANIZER -->
+  <section id="p-humanize" role="tabpanel" aria-labelledby="t-humanize" hidden>
+    <div class="reader">
+      <div class="panel">
+        <p class="eyebrow">Humanizer</p>
+        <h2>Make AI text sound human</h2>
+        <p class="small">Claude rewrites each paragraph four ways, then checks the facts. A rewrite is only used if every number, name, quote and claim still matches. Otherwise your paragraph comes back unchanged.</p>
+        <div class="field"><label for="huText" class="small">Text to rewrite</label>
+          <textarea id="huText" rows="12" placeholder="Paste the text here. Keep a blank line between paragraphs."></textarea>
+          <span class="small" id="huCount">0 words</span></div>
+        <div class="field"><label for="huTone" class="small">Tone</label>
+          <select id="huTone"><option value="neutral">Neutral</option><option value="casual">Casual</option><option value="professional">Professional</option><option value="academic">Academic</option></select></div>
+        <details class="hu-voice"><summary>Match my voice (optional)</summary>
+          <div class="field"><label for="huVoice" class="small">Paste a few paragraphs you wrote yourself. The rewrite copies the voice, not the content.</label>
+            <textarea id="huVoice" rows="5"></textarea></div></details>
+        <div class="row"><button class="btn primary" id="huGo">Humanize</button></div>
+        <p class="status" id="huStatus" aria-live="polite"></p>
+      </div>
+      <div class="panel" id="huResult" hidden></div>
+    </div>
+  </section>
+
   <!-- CHECKLIST -->
   <section id="p-checklist" role="tabpanel" aria-labelledby="t-checklist" hidden>
     <div class="todo">
@@ -551,7 +584,7 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.
 $('#hdrDate').textContent=new Date().toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'});
 
 /* ---------- tabs ---------- */
-const TABS=['home','scan','countdown','study','reader','essay','checklist'];
+const TABS=['home','scan','countdown','study','reader','essay','humanize','checklist'];
 function showTab(t){if(!TABS.includes(t))t='home';if(t==='home'&&typeof renderHome==='function')renderHome();TABS.forEach(x=>{$('#p-'+x).hidden=x!==t;$('#t-'+x).setAttribute('aria-selected',x===t)});if(t==='scan'){draw();startLoop()}}
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{location.hash=b.dataset.tab;showTab(b.dataset.tab)}));
 window.addEventListener('hashchange',()=>{showTab(location.hash.slice(1));if(location.hash==='#celebrate')gradCheck()});
@@ -1070,6 +1103,65 @@ $('#esCheck').onclick=async()=>{const essay=$('#esText').value.trim(),n=esWords(
     if(!r.ok)throw new Error(data.error||'The AI checker had a problem ('+r.status+'). Try again.');
     est('Done.','ok');showEssay(data.result);$('#esResult').scrollIntoView({behavior:'smooth',block:'start'})}
   catch(err){est(err.message||'Something went wrong. Try again.','err')}
+  finally{btn.disabled=false}};
+
+/* ---------- humanizer ---------- */
+const HU_MAX_WORDS=3000,HU_CHUNK=150;
+$('#huText').addEventListener('input',()=>{const n=esWords($('#huText').value);$('#huCount').textContent=n+(n===1?' word':' words')});
+function hst(html,cls){const g=$('#huStatus');g.className='status'+(cls?' '+cls:'');g.innerHTML=html}
+function huSentences(t){return String(t).match(/[^.!?]+(?:[.!?]+["'”’)\]]*|$)/g)?.map(x=>x.trim()).filter(Boolean)||[t]}
+function huChunks(p){const flat=p.split(/\s+/).join(' ').trim(),n=esWords(flat);if(n<=HU_CHUNK)return[flat];
+  const k=Math.ceil(n/HU_CHUNK),target=n/k,out=[];let cur=[],c=0;
+  huSentences(flat).forEach(s=>{const w=esWords(s);if(cur.length&&c+w>target*1.15&&out.length<k-1){out.push(cur.join(' '));cur=[];c=0}cur.push(s);c+=w});
+  if(cur.length)out.push(cur.join(' '));return out}
+function huPlan(text){return text.replace(/\r\n?/g,'\n').split(/\n[ \t]*\n+/).map(b=>{const t=b.trim(),lines=t.split('\n').filter(x=>x.trim());
+  const keep=!t||esWords(t)<6||/^#/.test(t)||lines.every(l=>/^\s*([-*•]|\d+[.)])\s/.test(l));return keep?{keep:true,text:t}:{keep:false,chunks:huChunks(t)}}).filter(b=>b.text!==''||!b.keep)}
+function huDiff(a,b){const A=a.match(/\s+|[^\s]+/g)||[],B=b.match(/\s+|[^\s]+/g)||[],n=A.length,m=B.length,L=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const box=el('div','hu-diff');let i=0,j=0;const add=(tag,t)=>{if(!t)return;const last=box.lastChild;if(last&&last.nodeName===tag.toUpperCase())last.textContent+=t;else box.append(tag==='#'?document.createTextNode(t):el(tag,null,t))};
+  while(i<n&&j<m){if(A[i]===B[j]){add('#',A[i]);i++;j++}else if(L[i+1][j]>=L[i][j+1]){add('del',A[i]);i++}else{add('ins',B[j]);j++}}
+  while(i<n)add('del',A[i++]);while(j<m)add('ins',B[j++]);return box}
+const HU_STATUS={rewritten:['student','Rewritten'],repaired:['student','Rewritten after a fix'],kept_original:['some','Kept as written'],passed_through:['unsure','Not rewritten']};
+function showHuman(parts,usage){const box=$('#huResult');box.innerHTML='';
+  const final=parts.map(p=>p.final).join('\n\n'),done=parts.filter(p=>p.status==='rewritten'||p.status==='repaired').length,kept=parts.filter(p=>p.status==='kept_original').length,total=parts.filter(p=>p.status!=='passed_through').length;
+  box.append(el('h3',null,done===total?'Done. Every paragraph was rewritten.':done+' of '+total+' parts rewritten'));
+  if(kept)box.append(el('p','es-note',kept+(kept===1?' part was':' parts were')+' kept as you wrote it, because no rewrite passed the fact check. Those are marked below.'));
+  const out=el('div','hu-text',final);box.append(sec('Result',out));
+  const rr=el('div','row'),cp=el('button','btn primary','Copy text'),ck=el('button','btn','Check it with the AI checker'),again=el('button','btn','Humanize another text');
+  cp.type=ck.type=again.type='button';
+  cp.onclick=async()=>{try{await navigator.clipboard.writeText(final);toast('Copied.')}catch(e){const r=document.createRange();r.selectNodeContents(out);const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Selected. Press copy.')}};
+  ck.onclick=()=>{$('#esText').value=final;$('#esText').dispatchEvent(new Event('input'));go('essay')};
+  again.onclick=()=>{$('#huText').value='';$('#huText').dispatchEvent(new Event('input'));box.hidden=true;box.innerHTML='';hst('');$('#p-humanize').scrollIntoView({behavior:'smooth',block:'start'})};
+  rr.append(cp,ck,again);box.append(rr);
+  const ch=el('div','res-sec');ch.append(el('h3',null,'What changed'));
+  let pn=0;parts.forEach(p=>{if(p.status==='passed_through')return;pn++;const row=el('div','hu-chg'),t=el('div','hu-chg-top'),st=HU_STATUS[p.status]||HU_STATUS.kept_original,rw=p.status!=='kept_original'&&p.scoreAfter!=null;
+    t.append(el('b',null,'Part '+pn),el('span','es-pill '+st[0],st[1]+(rw?' · '+Math.round(p.scoreBefore)+' → '+Math.round(p.scoreAfter):'')));row.append(t);
+    if(p.status==='kept_original'){row.append(el('p',null,p.original));const why=[];(p.history||[]).forEach(h=>(h.problems||[]).forEach(x=>{if(why.length<3&&!why.includes(x))why.push(x)}));if(p.error)why.unshift(p.error);if(why.length)row.append(esList(why,'hu-why'))}
+    else row.append(huDiff(p.original,p.final));ch.append(row)});
+  box.append(ch);
+  box.append(el('p','small','The numbers next to each rewritten part are a naturalness score from 0 to 100, before and after. '+(usage.cost!=null?'This run cost about $'+usage.cost.toFixed(2)+' in Claude usage ('+usage.calls+' calls).':'')));
+  box.hidden=false}
+$('#huGo').onclick=async()=>{const text=$('#huText').value.trim(),n=esWords(text);
+  if(n<6){hst('Paste some text first.','err');return}
+  if(n>HU_MAX_WORDS){hst('That’s '+n+' words. Do at most '+HU_MAX_WORDS+' at a time.','err');return}
+  const plan=huPlan(text),jobs=[];plan.forEach((b,bi)=>{if(!b.keep)b.chunks.forEach((c,ci)=>jobs.push({bi,ci,text:c}))});
+  if(!jobs.length){hst('There are no full paragraphs to rewrite here. Headings, lists and very short lines are left as they are.','err');return}
+  const btn=$('#huGo');btn.disabled=true;const tone=$('#huTone').value,samples=$('#huVoice').value.trim(),usage={cost:0,calls:0},res={};
+  const sp=/\b(colour|favour|behaviour|organise|realise|analyse|centre|labour|honour|programme|defence|licence|recognise|neighbourhood)s?\b/i.test(text)?'UK':'US';
+  try{for(let k=0;k<jobs.length;k++){const j=jobs[k],prev=k?res[jobs[k-1].bi+':'+jobs[k-1].ci].final:'',next=jobs[k+1]?jobs[k+1].text:'';
+      hst('<span class="spin"></span>Rewriting part '+(k+1)+' of '+jobs.length+'. Each part takes about 20 to 50 seconds…');
+      const r=await fetch('/api/humanize',{method:'POST',headers:{'content-type':'application/json','x-nataly-pass':store.get('nataly-pass','teezakb5at')},body:JSON.stringify({chunk:j.text,before:prev,after:next,tone,samples,spelling:sp})});
+      if(r.status===404||r.status===405)throw new Error('The humanizer only works on the live website, not in this preview.');
+      let data={};try{data=await r.json()}catch(e){}
+      if(!r.ok){if(r.status===504)data.error='That part took too long. Try again, or split it into shorter paragraphs.';throw new Error(data.error||'The humanizer had a problem ('+r.status+'). Try again.')}
+      const x=data.result;res[j.bi+':'+j.ci]=x;if(x.usage){usage.calls+=x.usage.calls;if(x.usage.cost!=null)usage.cost+=x.usage.cost}}
+    const parts=[];plan.forEach((b,bi)=>{if(b.keep){parts.push({status:'passed_through',original:b.text,final:b.text});return}
+      const xs=b.chunks.map((c,ci)=>res[bi+':'+ci]);
+      if(xs.length===1){parts.push(xs[0]);return}
+      const order=['kept_original','repaired','rewritten'],worst=xs.reduce((a,x)=>order.indexOf(x.status)<order.indexOf(a)?x.status:a,'rewritten');
+      parts.push({status:worst,original:xs.map(x=>x.original).join(' '),final:xs.map(x=>x.final).join(' '),scoreBefore:xs.reduce((a,x)=>a+x.scoreBefore,0)/xs.length,scoreAfter:xs.reduce((a,x)=>a+x.scoreAfter,0)/xs.length,history:xs.flatMap(x=>x.history||[]),error:xs.map(x=>x.error).filter(Boolean)[0]})});
+    hst('Done.','ok');showHuman(parts,usage);$('#huResult').scrollIntoView({behavior:'smooth',block:'start'})}
+  catch(err){hst(err.message||'Something went wrong. Try again.','err')}
   finally{btn.disabled=false}};
 
 /* ---------- start ---------- */
