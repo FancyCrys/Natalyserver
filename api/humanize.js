@@ -140,7 +140,10 @@ function lowerWords(text) {
 }
 
 const NEGATIONS = new Set(['not', 'no', 'never', 'none', 'neither', 'nor', 'without', 'cannot', 'nobody', 'nothing', 'nowhere']);
-const negations = (text) => TOKENS(text).filter((t) => NEGATIONS.has(t) || t.endsWith("n't")).length;
+/* "not only/just/merely X but also Y" is an intensifier, not a logical negation, and the style rules
+   tell the model to get rid of it. Drop the construction before counting, on both sides. */
+const CORRELATIVE = /\bnot\s+(only|just|merely|simply)\b/gi;
+const negations = (text) => TOKENS(String(text).replace(CORRELATIVE, ' ')).filter((t) => NEGATIONS.has(t) || t.endsWith("n't")).length;
 
 const HEDGES = {
   possibility: ['may', 'might', 'could', 'possibly', 'perhaps', 'maybe'],
@@ -625,4 +628,4 @@ module.exports = async (req, res) => {
   return done('kept_original', locked);
 };
 
-module.exports._test = { polishPrompt, systemPrompt, rewritePrompt, DEFAULT_PROFILE, profileVoice, VOICE_STYLES, lock, restore, sentences, ruleChecks, stripFiller, score, numbers, extract, detectSpelling };
+module.exports._test = { negations, polishPrompt, systemPrompt, rewritePrompt, DEFAULT_PROFILE, profileVoice, VOICE_STYLES, lock, restore, sentences, ruleChecks, stripFiller, score, numbers, extract, detectSpelling };
