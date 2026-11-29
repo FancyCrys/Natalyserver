@@ -1,6 +1,13 @@
 {
   "functions": {
-    "api/quiz.js": { "maxDuration": 60 },
-    "api/scan.js": { "maxDuration": 60 }
+    "api/quiz.js": {
+      "maxDuration": 60
+    },
+    "api/scan.js": {
+      "maxDuration": 60
+    },
+    "api/essay.js": {
+      "maxDuration": 60
+    }
   }
 }

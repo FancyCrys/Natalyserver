@@ -245,6 +245,31 @@ p{margin:0}
 .install p{font-size:14px;color:var(--muted)}
 .install strong{color:var(--fg)}
 .install .x{margin-left:auto;background:none;border:0;color:var(--muted);font-size:18px;cursor:pointer;padding:0 4px;line-height:1}
+/* essay checker */
+.es-top{display:flex;gap:16px;align-items:stretch;flex-wrap:wrap}
+.es-score{flex:none;min-width:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px solid var(--muted);border-radius:12px;padding:10px 12px;color:var(--muted)}
+.es-score b{font-family:var(--f-mono);font-size:38px;line-height:1;font-weight:600}
+.es-score span{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-top:6px}
+.es-verdict{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:6px}
+.es-verdict h3{margin:0;font-size:20px;line-height:1.25}
+.es-strong{--es:var(--bad)}.es-some{--es:var(--amber)}.es-mixed{--es:var(--muted)}.es-few{--es:var(--ok)}
+.es-score.es-strong,.es-score.es-some,.es-score.es-mixed,.es-score.es-few{border-color:var(--es);color:var(--es)}
+.es-verdict.es-strong h3,.es-verdict.es-some h3,.es-verdict.es-few h3{color:var(--es)}
+.es-read{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line);padding-top:10px}
+.es-read-top{display:flex;justify-content:space-between;align-items:baseline;gap:6px 10px;flex-wrap:wrap}
+.es-pill{font-family:var(--f-mono);font-size:11px;letter-spacing:.04em;border:1px solid currentColor;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.es-pill.ai{color:var(--bad)}.es-pill.some{color:var(--amber)}.es-pill.unsure{color:var(--muted)}.es-pill.student{color:var(--ok)}
+.es-ev{list-style:none;margin:0;padding:0!important;display:flex;flex-direction:column;gap:10px!important}
+.es-ev li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;align-items:start}
+.es-k{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:5px;font-family:var(--f-mono);font-size:11px;font-weight:600;color:var(--pink-ink)}
+.es-k.ai{background:var(--amber)}.es-k.st{background:var(--ok)}
+.es-ev q{font-style:italic}
+.es-ev .why{display:block;color:var(--muted);font-size:14px}
+.es-essay{background:var(--screen);border:1px solid var(--line);border-radius:10px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.7;max-height:420px;overflow-y:auto}
+.es-essay mark{color:var(--pink-ink);border-radius:3px;padding:1px 0}
+.es-essay mark.ai{background:var(--amber)}.es-essay mark.st{background:var(--ok)}
+.es-essay mark sup{font-family:var(--f-mono);font-size:10px;font-weight:600;margin-left:2px}
+.es-note{border-left:2px solid var(--amber);padding-left:12px;font-size:14px}
 /* lock */
 .lock{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;overflow-y:auto;padding-block:max(24px,env(safe-area-inset-top,0px)) max(24px,env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .lock-box{margin:auto;max-width:420px;width:100%;display:flex;flex-direction:column;gap:16px}
@@ -281,7 +306,7 @@ p{margin:0}
   <header>
     <div class="dicom"><span>Pt: Nataly</span><span>Op: Mohamed</span><span>Exam: Final semester</span><span id="hdrDate"></span></div>
     <h1>For <em>Nataly</em>, future sonographer</h1>
-    <p class="sub">Eight scans to find, a countdown to the finish line, study help for the boring nights, a scan reader, and a checklist to tick off.</p>
+    <p class="sub">Eight scans to find, a countdown to the finish line, study help for the boring nights, a scan reader, an essay checker, and a checklist to tick off.</p>
   </header>
 
   <nav class="tabs" role="tablist">
@@ -290,6 +315,7 @@ p{margin:0}
     <button class="tab" role="tab" id="t-countdown" data-tab="countdown" aria-selected="false">Countdown</button>
     <button class="tab" role="tab" id="t-study" data-tab="study" aria-selected="false">Study mode</button>
     <button class="tab" role="tab" id="t-reader" data-tab="reader" aria-selected="false">Scan reader</button>
+    <button class="tab" role="tab" id="t-essay" data-tab="essay" aria-selected="false">Essay checker</button>
     <button class="tab" role="tab" id="t-checklist" data-tab="checklist" aria-selected="false">Checklist</button>
   </nav>
 
@@ -420,6 +446,23 @@ p{margin:0}
     </div>
   </section>
 
+  <!-- ESSAY CHECKER -->
+  <section id="p-essay" role="tabpanel" aria-labelledby="t-essay" hidden>
+    <div class="reader">
+      <div class="panel">
+        <p class="eyebrow">Essay checker</p>
+        <h2>Check an essay for AI writing</h2>
+        <p class="small">Paste a student essay. Claude reads it three separate ways and gives an AI score, a verdict and the passages behind it. A result is a reason to talk to the student, never proof.</p>
+        <div class="field"><label for="esText" class="small">Student essay</label>
+          <textarea id="esText" rows="12" placeholder="Paste the essay here. Leave the student's name off."></textarea>
+          <span class="small" id="esCount">0 words</span></div>
+        <div class="row"><button class="btn primary" id="esCheck">Check this essay</button></div>
+        <p class="status" id="esStatus" aria-live="polite"></p>
+      </div>
+      <div class="panel" id="esResult" hidden></div>
+    </div>
+  </section>
+
   <!-- CHECKLIST -->
   <section id="p-checklist" role="tabpanel" aria-labelledby="t-checklist" hidden>
     <div class="todo">
@@ -507,7 +550,7 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.
 $('#hdrDate').textContent=new Date().toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'});
 
 /* ---------- tabs ---------- */
-const TABS=['home','scan','countdown','study','reader','checklist'];
+const TABS=['home','scan','countdown','study','reader','essay','checklist'];
 function showTab(t){if(!TABS.includes(t))t='home';if(t==='home'&&typeof renderHome==='function')renderHome();TABS.forEach(x=>{$('#p-'+x).hidden=x!==t;$('#t-'+x).setAttribute('aria-selected',x===t)});if(t==='scan'){draw();startLoop()}}
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{location.hash=b.dataset.tab;showTab(b.dataset.tab)}));
 window.addEventListener('hashchange',()=>{showTab(location.hash.slice(1));if(location.hash==='#celebrate')gradCheck()});
@@ -967,6 +1010,59 @@ function showQ(){if(qi>=deck.length){deck=shuffle(deck);qi=0}const q=deck[qi];
     opts.appendChild(b)})}
 $('#qNext').onclick=()=>{qi++;showQ()};
 chips();newDeck();
+
+/* ---------- essay checker ---------- */
+const esWords=t=>(String(t).trim().match(/\S+/g)||[]).length;
+$('#esText').addEventListener('input',()=>{const n=esWords($('#esText').value);$('#esCount').textContent=n+(n===1?' word':' words')});
+function est(html,cls){const g=$('#esStatus');g.className='status'+(cls?' '+cls:'');g.innerHTML=html}
+const ES_BANDS={
+  strong:['Strong signs of AI writing','Talk to the student before anything else. Ask them to explain the essay in their own words, and ask for drafts, notes or version history. This result is not proof.'],
+  some:['Some signs of AI writing','Worth a conversation. This is the pattern of AI text that was edited or written to sound like a student, but the evidence is weaker. Ask the questions below and compare with the student’s class work. This result is not proof.'],
+  mixed:['Mixed signs','There is no conclusion to draw from this. If you still have doubts, ask the student to talk you through their essay.'],
+  few:['Few signs of AI writing','Nothing here suggests AI wrote this. Edited or paraphrased AI text can slip through, so weigh this against what you know of the student.']};
+function esLean(p){if(p==null)return['unsure','No answer'];if(p>=0.6)return['ai','Leans AI'];if(p>=0.35)return['some','Some AI signs'];if(p<=0.25)return['student','Leans student'];return['unsure','Unsure']}
+function esNorm(s){let out='',map=[],sp=false;for(let i=0;i<s.length;i++){let ch=s[i];if(/\s/.test(ch)){if(sp)continue;ch=' ';sp=true}else sp=false;
+  if(ch==='‘'||ch==='’')ch="'";else if(ch==='“'||ch==='”')ch='"';else if(ch==='–'||ch==='—')ch='-';const lo=ch.toLowerCase();out+=lo.length===1?lo:ch;map.push(i)}return{out,map}}
+function esFind(nm,q){q=esNorm(String(q)).out.replace(/^[\s."'…]+|[\s."'…]+$/g,'');if(q.length<8)return null;const at=nm.out.indexOf(q);if(at<0)return null;return{start:nm.map[at],end:nm.map[at+q.length-1]+1}}
+function esList(items,cls){const u=el('ul',cls);items.forEach(t=>u.append(el('li',null,t)));return u}
+function showEssay(r){const box=$('#esResult');box.innerHTML='';const b=ES_BANDS[r.band]||ES_BANDS.mixed;
+  const top=el('div','es-top'),sc=el('div','es-score es-'+r.band);sc.append(el('b',null,r.score+'%'),el('span',null,'AI score'));
+  const v=el('div','es-verdict es-'+r.band);v.append(el('h3',null,b[0]),el('p',null,b[1]));top.append(sc,v);box.append(top);
+  box.append(el('p','small','In testing, real student essays scored 2% to 20% (most around 5%) and AI essays scored 33% to 89%. The score is not the chance that AI wrote this.'));
+  if(r.note)box.append(el('p','es-note',r.note));
+  if(r.failed)box.append(el('p','small',r.failed+' of the 3 reads did not finish, so this rests on fewer opinions. Run the check again for a fuller result.'));
+  if(r.trimmed)box.append(el('p','small','The essay was long, so only the first 12,000 characters were read.'));
+  if(r.wordCount<250)box.append(el('p','small','At '+r.wordCount+' words this is a short text. Short texts are harder to judge.'));
+  const rd=el('div','res-sec');rd.append(el('h3',null,'The three reads'));
+  r.reads.forEach(x=>{const row=el('div','es-read'),t=el('div','es-read-top'),l=esLean(x.p);t.append(el('b',null,x.name),el('span','es-pill '+l[0],(x.p==null?'':Math.round(x.p*100)+'% · ')+l[1]));row.append(t,el('span',null,x.reasoning||'This read did not finish.'));rd.append(row)});
+  box.append(rd);
+  if(r.caseStudent)box.append(sec('Best case for the student',el('p',null,r.caseStudent)));
+  if(r.caseAi)box.append(sec('Best case for AI',el('p',null,r.caseAi)));
+  if(r.observations&&r.observations.length)box.append(sec('About the essay as a whole',esList(r.observations)));
+  if(r.same){const lab=r.same.p>=0.65?'Same writer likely':r.same.p<=0.35?'Styles don’t match':'Can’t tell';const d=el('div');d.append(el('p',null,lab+'. '+(r.same.reasoning||'')));
+    if(r.same.similarities.length){d.append(el('p','small','Alike'),esList(r.same.similarities))}if(r.same.differences.length){d.append(el('p','small','Different'),esList(r.same.differences))}
+    box.append(sec('Compared with class writing',d))}
+  else if(r.sameFailed)box.append(el('p','es-note','The comparison with class writing did not finish, so it is not part of this result.'));
+  const nm=esNorm(r.essay),marks=[];
+  function ev(items,kind,lab){const u=el('ul','es-ev');items.forEach((it,i)=>{const k=lab(i),li=el('li'),body=el('div');li.append(el('span','es-k '+kind,k));const q=el('q',null,it.quote);body.append(q,el('span','why',it.why));li.append(body);u.append(li);const rg=esFind(nm,it.quote);if(rg)marks.push({...rg,kind,k})});return u}
+  if(r.ai.length)box.append(sec('Passages that point toward AI',ev(r.ai,'ai',i=>String(i+1))));
+  if(r.st.length)box.append(sec('Passages that point toward the student',ev(r.st,'st',i=>'ABCDE'[i])));
+  if(r.rhythm){const k=r.rhythm.cv<0.3?'Very even':r.rhythm.cv<0.5?'Fairly even':'Varied';box.append(sec('Sentence rhythm',el('p','small',k+': '+r.rhythm.count+' sentences, from '+r.rhythm.min+' to '+r.rhythm.max+' words, averaging '+r.rhythm.mean+'. People mix long and short sentences more than AI does. A weak clue on its own.')))}
+  if(marks.length){marks.sort((a,b)=>a.start-b.start);const kept=[];let last=0;marks.forEach(m=>{if(m.start>=last){kept.push(m);last=m.end}});
+    const es=el('div','es-essay');let pos=0;kept.forEach(m=>{if(m.start>pos)es.append(document.createTextNode(r.essay.slice(pos,m.start)));const mk=el('mark',m.kind,r.essay.slice(m.start,m.end));mk.append(el('sup',null,m.k));es.append(mk);pos=m.end});
+    if(pos<r.essay.length)es.append(document.createTextNode(r.essay.slice(pos)));box.append(sec('The essay, marked up',es))}
+  const rr=el('div','row'),nb=el('button','btn','Check another essay');nb.type='button';nb.onclick=()=>{$('#esText').value='';$('#esText').dispatchEvent(new Event('input'));box.hidden=true;box.innerHTML='';est('');$('#p-essay').scrollIntoView({behavior:'smooth',block:'start'})};rr.append(nb);box.append(rr);
+  box.hidden=false}
+$('#esCheck').onclick=async()=>{const essay=$('#esText').value.trim(),n=esWords(essay);
+  if(n<100){est('That’s '+n+' words. Paste at least 100. Shorter texts can’t be judged reliably.','err');return}
+  const btn=$('#esCheck');btn.disabled=true;est('<span class="spin"></span>Reading the essay three ways. This takes about 20 to 50 seconds…');
+  try{const r=await fetch('/api/essay',{method:'POST',headers:{'content-type':'application/json','x-nataly-pass':store.get('nataly-pass','teezakb5at')},body:JSON.stringify({essay})});
+    if(r.status===404||r.status===405)throw new Error('The essay checker only works on the live website, not in this preview.');
+    let data={};try{data=await r.json()}catch(e){}
+    if(!r.ok)throw new Error(data.error||'The essay checker had a problem ('+r.status+'). Try again.');
+    est('Done.','ok');showEssay(data.result);$('#esResult').scrollIntoView({behavior:'smooth',block:'start'})}
+  catch(err){est(err.message||'Something went wrong. Try again.','err')}
+  finally{btn.disabled=false}};
 
 /* ---------- start ---------- */
 load(cur);
