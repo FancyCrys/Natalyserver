@@ -483,8 +483,10 @@ p{margin:0}
         <h2>Make AI text sound human</h2>
         <p class="small">Claude rewrites each paragraph four ways, then checks the facts. A rewrite is only used if every number, name, quote and claim still matches. Otherwise your paragraph comes back unchanged.</p>
         <div class="field"><label for="huText" class="small">Text to rewrite</label>
-          <textarea id="huText" rows="12" placeholder="Paste the text here. Keep a blank line between paragraphs."></textarea>
+          <textarea id="huText" rows="12" placeholder="Paste the text here, or upload a file below. Keep a blank line between paragraphs."></textarea>
           <span class="small" id="huCount">0 words</span></div>
+        <label class="drop" for="huFile" id="huDrop"><strong>Upload a PDF or Word file</strong><span>or drop it here</span><span class="small">The text is pulled out and put in the box above. The result comes back as plain text to copy.</span></label>
+        <input type="file" id="huFile" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" class="sr">
         <div class="field"><label for="huTone" class="small">Tone</label>
           <select id="huTone"><option value="neutral">Neutral</option><option value="casual">Casual</option><option value="professional">Professional</option><option value="academic">Academic</option></select></div>
         <details class="hu-voice"><summary>Match my voice (optional)</summary>
@@ -1121,6 +1123,31 @@ function huDiff(a,b){const A=a.match(/\s+|[^\s]+/g)||[],B=b.match(/\s+|[^\s]+/g)
   const box=el('div','hu-diff');let i=0,j=0;const add=(tag,t)=>{if(!t)return;const last=box.lastChild;if(last&&last.nodeName===tag.toUpperCase())last.textContent+=t;else box.append(tag==='#'?document.createTextNode(t):el(tag,null,t))};
   while(i<n&&j<m){if(A[i]===B[j]){add('#',A[i]);i++;j++}else if(L[i+1][j]>=L[i][j+1]){add('del',A[i]);i++}else{add('ins',B[j]);j++}}
   while(i<n)add('del',A[i++]);while(j<m)add('ins',B[j++]);return box}
+/* Pull paragraphs out of a PDF: a line gap clearly bigger than the usual one starts a new paragraph,
+   and a paragraph carries on across a page break unless the page ended a sentence. */
+async function huPdfText(f){await loadScript(PDFJS);const lib=window.pdfjsLib;lib.GlobalWorkerOptions.workerSrc=PDFW;
+  const doc=await lib.getDocument({data:await f.arrayBuffer()}).promise,paras=[];let cur='';
+  const push=()=>{const t=cur.replace(/\s+/g,' ').trim();if(t&&!/^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i.test(t))paras.push(t);cur=''};
+  const add=t=>{if(!cur)cur=t;else if(/[A-Za-z]-$/.test(cur))cur+=t;else cur+=' '+t};
+  for(let i=1;i<=doc.numPages;i++){const tc=await (await doc.getPage(i)).getTextContent(),lines=[];let line=null;
+    tc.items.forEach(it=>{if(!it.str)return;const y=it.transform[5],h=Math.abs(it.transform[3])||it.height||10;
+      if(!line||Math.abs(line.y-y)>h*0.5){line={y,h,text:''};lines.push(line)}line.text+=it.str});
+    const gaps=[];for(let k=1;k<lines.length;k++){const g=lines[k-1].y-lines[k].y;if(g>0)gaps.push(g)}
+    gaps.sort((a,b)=>a-b);const med=gaps.length?gaps[Math.floor(gaps.length/2)]:0;
+    lines.forEach((ln,k)=>{const t=ln.text.replace(/\s+/g,' ').trim();if(!t)return;const gap=k?lines[k-1].y-ln.y:0;
+      if(k&&med&&(gap>med*1.45||gap<0))push();add(t)});
+    if(/[.!?:"”)]$/.test(cur.trim()))push()}
+  push();return paras.join('\n\n')}
+async function huReadFile(f){const n=(f.name||'').toLowerCase();hst('<span class="spin"></span>Reading '+f.name+'…');
+  try{let t;if(n.endsWith('.pdf'))t=await huPdfText(f);else if(n.endsWith('.docx'))t=await docxText(f);else if(n.endsWith('.txt'))t=await f.text();
+    else throw new Error(n.endsWith('.doc')?'That’s an old Word file (.doc). Save it as .docx or PDF, then try again.':'Choose a PDF, a Word file (.docx) or a .txt file.');
+    t=String(t||'').replace(/\r\n?/g,'\n').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+    if(esWords(t)<6)throw new Error('No text was found in '+f.name+'. If it’s a scanned PDF, the words are pictures and can’t be read. Paste the text instead.');
+    $('#huText').value=t;$('#huText').dispatchEvent(new Event('input'));const w=esWords(t);
+    hst('Loaded '+f.name+' ('+w+' words). '+(w>HU_MAX_WORDS?'That’s more than '+HU_MAX_WORDS+' words, so cut it down before you press Humanize.':'Check the paragraphs look right, then press Humanize.'),w>HU_MAX_WORDS?'err':'ok')}
+  catch(e){hst(e.message||'That file couldn’t be read. Paste the text instead.','err')}}
+$('#huFile').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f)huReadFile(f);e.target.value=''});
+(()=>{const d=$('#huDrop');['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over')}));['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('over')}));d.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)huReadFile(f)})})();
 const HU_STATUS={rewritten:['student','Rewritten'],repaired:['student','Rewritten after a fix'],kept_original:['some','Kept as written'],passed_through:['unsure','Not rewritten']};
 function showHuman(parts,usage){const box=$('#huResult');box.innerHTML='';
   const final=parts.map(p=>p.final).join('\n\n'),done=parts.filter(p=>p.status==='rewritten'||p.status==='repaired').length,kept=parts.filter(p=>p.status==='kept_original').length,total=parts.filter(p=>p.status!=='passed_through').length;
