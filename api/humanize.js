@@ -8,14 +8,21 @@
 //    fact, claim, certainty or cause that changed. Any difference rejects the rewrite.
 // 5. If nothing passes, one repair round; if that fails too, the original paragraph comes back unchanged.
 //
-// Needs ANTHROPIC_API_KEY. Optional: HUMANIZE_MODEL (default claude-fable-5-2), HUMANIZE_EFFORT (default low),
-// JUDGE_EFFORT (default medium).
+// Needs ANTHROPIC_API_KEY for Claude, OPENAI_API_KEY for OpenAI. Optional: HUMANIZE_MODEL
+// (default claude-fable-5-2), HUMANIZE_OPENAI_MODEL (default gpt-6.2-astra), HUMANIZE_EFFORT
+// (default low), JUDGE_EFFORT (default medium).
 
-const MODELS = [process.env.HUMANIZE_MODEL, 'claude-fable-5-2', 'claude-opus-5-5', process.env.CLAUDE_MODEL, 'claude-sonnet-5-5']
-  .filter(Boolean).filter((m, i, a) => a.indexOf(m) === i);
+const uniq = (a) => a.filter(Boolean).filter((m, i, x) => x.indexOf(m) === i);
+const MODELS = uniq([process.env.HUMANIZE_MODEL, 'claude-fable-5-2', 'claude-opus-5-5', process.env.CLAUDE_MODEL, 'claude-sonnet-5-5']);
+const OPENAI_MODELS = uniq([process.env.HUMANIZE_OPENAI_MODEL, 'gpt-6.2-astra', process.env.OPENAI_MODEL, 'gpt-5.2']);
 const REWRITE_EFFORT = process.env.HUMANIZE_EFFORT || 'low';
 const JUDGE_EFFORT = process.env.JUDGE_EFFORT || 'medium';
-const PRICES = { 'claude-fable-5-2': [8, 40], 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10] };
+const PRICES = { 'claude-fable-5-2': [8, 40], 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10],
+  'gpt-6.2-astra': [8, 40], 'gpt-5.2': [2, 10] };
+const PROVIDERS = {
+  claude: { label: 'Claude', env: 'ANTHROPIC_API_KEY', models: MODELS },
+  openai: { label: 'OpenAI', env: 'OPENAI_API_KEY', models: OPENAI_MODELS },
+};
 const N_CANDIDATES = 4; const MAX_SAMPLE_WORDS = 800;
 const DEADLINE_MS = 52000; // leave room inside Vercel's 60 s limit
 const MAX_WORDS = 220;
@@ -391,8 +398,8 @@ const PROFILE_SCHEMA = {
   required: ['summary', 'rules'],
 };
 
-async function profileVoice(key, u, samples, timeoutMs) {
-  const text = await claude(key, u, {
+async function profileVoice(provider, key, u, samples, timeoutMs) {
+  const text = await gen(provider, key, u, {
     system: PROFILE_SYSTEM, user: `<sample>\n${samples}\n</sample>`,
     effort: JUDGE_EFFORT, schema: PROFILE_SCHEMA, timeoutMs,
   });
@@ -432,11 +439,11 @@ function detectSpelling(text) {
 }
 
 // ---------------------------------------------------------------- Claude
-let workingModel = null;
+const workingModel = {};
 const usage = () => ({ input: 0, output: 0, calls: 0, model: '' });
 
-async function claude(key, u, { system, user, effort, schema, timeoutMs }) {
-  const models = workingModel ? [workingModel] : MODELS;
+async function claudeCall(key, u, { system, user, effort, schema, timeoutMs }) {
+  const models = workingModel.claude ? [workingModel.claude] : MODELS;
   let lastErr = 'unknown error';
   for (const model of models) {
     const ctrl = new AbortController();
@@ -458,7 +465,7 @@ async function claude(key, u, { system, user, effort, schema, timeoutMs }) {
       clearTimeout(timer);
     }
     if (r.ok) {
-      workingModel = model;
+      workingModel.claude = model;
       u.calls++; u.model = model;
       u.input += (data.usage && data.usage.input_tokens) || 0;
       u.output += (data.usage && data.usage.output_tokens) || 0;
@@ -474,6 +481,61 @@ async function claude(key, u, { system, user, effort, schema, timeoutMs }) {
   throw new Error(lastErr);
 }
 
+/* OpenAI Responses API. Reasoning model: effort sets depth, no sampling settings are sent, and
+   max_output_tokens covers the reasoning as well as the answer. */
+async function openaiCall(key, u, { system, user, effort, schema, timeoutMs }) {
+  const models = workingModel.openai ? [workingModel.openai] : OPENAI_MODELS;
+  let lastErr = 'unknown error';
+  for (const model of models) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.max(3000, timeoutMs));
+    const body = { model, instructions: system, input: user, max_output_tokens: 8000, reasoning: { effort } };
+    if (schema) body.text = { format: { type: 'json_schema', name: 'result', schema, strict: true } };
+    let r, data;
+    try {
+      r = await fetch('https://api.openai.com/v1/responses', {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify(body),
+      });
+      data = await r.json().catch(() => ({}));
+    } catch (e) {
+      throw new Error(e.name === 'AbortError' ? 'timed out' : e.message);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (r.ok) {
+      workingModel.openai = model;
+      u.calls++; u.model = model;
+      u.input += (data.usage && data.usage.input_tokens) || 0;
+      u.output += (data.usage && data.usage.output_tokens) || 0;
+      if (data.status === 'incomplete') {
+        const why = (data.incomplete_details || {}).reason || 'unknown';
+        throw new Error(why === 'max_output_tokens' ? 'the reply was cut off' : `the reply was incomplete (${why})`);
+      }
+      let refused = false;
+      const parts = [];
+      (Array.isArray(data.output) ? data.output : []).forEach((item) => {
+        if (item.type !== 'message' || !Array.isArray(item.content)) return;
+        item.content.forEach((c) => {
+          if (c.type === 'refusal') refused = true;
+          if (c.type === 'output_text' && c.text) parts.push(c.text);
+        });
+      });
+      if (refused) throw new Error('the model declined');
+      const text = parts.join('') || (typeof data.output_text === 'string' ? data.output_text : '');
+      if (!text.trim()) throw new Error('empty reply');
+      return text;
+    }
+    lastErr = (data.error && data.error.message) || `status ${r.status}`;
+    if (!(r.status === 404 || /model/i.test(lastErr))) break;
+  }
+  throw new Error(lastErr);
+}
+
+const gen = (provider, key, u, opts) => (provider === 'openai' ? openaiCall : claudeCall)(key, u, opts);
+
 function extract(reply) {
   const m = /<rewrite>([\s\S]*?)<\/rewrite>/.exec(String(reply || ''));
   if (!m) return null;
@@ -481,8 +543,8 @@ function extract(reply) {
   return t || null;
 }
 
-async function judge(key, u, original, rewrite, timeoutMs) {
-  const text = await claude(key, u, {
+async function judge(provider, key, u, original, rewrite, timeoutMs) {
+  const text = await gen(provider, key, u, {
     system: JUDGE_SYSTEM,
     user: `<original>\n${original}\n</original>\n\n<rewrite>\n${rewrite}\n</rewrite>`,
     effort: JUDGE_EFFORT, schema: JUDGE_SCHEMA, timeoutMs,
@@ -504,21 +566,24 @@ module.exports = async (req, res) => {
     return res.status(405).json({ error: 'Use POST.' });
   }
   if (!okPass(req.headers['x-nataly-pass'])) return res.status(401).json({ error: 'The humanizer is only for people with the site password.' });
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return res.status(500).json({ error: 'The humanizer isn’t set up yet. Mohamed needs to add the Claude key (ANTHROPIC_API_KEY) in Vercel.' });
-
   let body = req.body || {};
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+  const provider = PROVIDERS[body.provider] ? body.provider : 'claude';
+  const key = process.env[PROVIDERS[provider].env];
+  if (!key) {
+    return res.status(500).json({ error: `The ${PROVIDERS[provider].label} humanizer isn’t set up yet. `
+      + `Mohamed needs to add ${PROVIDERS[provider].env} in Vercel.` });
+  }
   const chunk = String(body.chunk || '').split(/\s+/).join(' ').trim();
   if (body.mode === 'profile') {
     const sample = String(body.samples || '').split(/\s+/).slice(0, MAX_SAMPLE_WORDS).join(' ');
     if (wordCount(sample) < 40) return res.status(400).json({ error: 'Give at least 40 words of the author\u2019s own writing.' });
     const pu = usage();
     try {
-      const prof = await profileVoice(key, pu, sample, 40000);
+      const prof = await profileVoice(provider, key, pu, sample, 40000);
       prof.author = true;
       const pp = PRICES[pu.model];
-      return res.status(200).json({ profile: prof, usage: { calls: pu.calls, input: pu.input, output: pu.output, model: pu.model,
+      return res.status(200).json({ profile: prof, usage: { calls: pu.calls, input: pu.input, output: pu.output, model: pu.model, provider,
         cost: pp ? (pu.input * pp[0] + pu.output * pp[1]) / 1e6 : null } });
     } catch (e) {
       return res.status(200).json({ profile: null, error: `The voice sample couldn\u2019t be read: ${e.message}` });
@@ -552,7 +617,7 @@ module.exports = async (req, res) => {
       result: {
         status, original: chunk, final: restore(finalLocked, map),
         scoreBefore: before0.score, scoreAfter: score(finalLocked).score,
-        history, usage: { calls: u.calls, input: u.input, output: u.output, model: u.model,
+        history, usage: { calls: u.calls, input: u.input, output: u.output, model: u.model, provider,
           cost: p ? (u.input * p[0] + u.output * p[1]) / 1e6 : null },
         ...extra,
       },
@@ -561,7 +626,7 @@ module.exports = async (req, res) => {
 
   // 1. candidates
   const replies = await Promise.allSettled(STYLES.slice(0, N_CANDIDATES).map((_, v) =>
-    claude(key, u, { system, user: rewritePrompt(locked, v, samples, before, after, profile), effort: REWRITE_EFFORT, timeoutMs: left() - 15000 })));
+    gen(provider, key, u, { system, user: rewritePrompt(locked, v, samples, before, after, profile), effort: REWRITE_EFFORT, timeoutMs: left() - 15000 })));
   const cands = [];
   replies.forEach((r, v) => {
     if (r.status !== 'fulfilled') { history.push({ stage: 'candidate', variant: v, error: r.reason && r.reason.message }); return; }
@@ -577,7 +642,7 @@ module.exports = async (req, res) => {
 
   // 2. meaning check on the two best rule-passing candidates
   const passing = cands.filter((c) => !c.fails.length).sort((a, b) => b.score - a.score).slice(0, 2);
-  const judged = await Promise.allSettled(passing.map((c) => judge(key, u, original, restore(c.text, map), left() - 12000)));
+  const judged = await Promise.allSettled(passing.map((c) => judge(provider, key, u, original, restore(c.text, map), left() - 12000)));
   passing.forEach((c, i) => {
     const j = judged[i];
     c.meaning = j.status === 'fulfilled' ? j.value.differences : [`meaning check failed: ${j.reason && j.reason.message}`];
@@ -594,9 +659,9 @@ module.exports = async (req, res) => {
     // 3a. one polish round for wording the check marked as unnatural, if time allows
     if (best.awkward.length && left() > 22000) {
       try {
-        const fixed = extract(await claude(key, u, { system, user: polishPrompt(locked, best.text, best.awkward), effort: REWRITE_EFFORT, timeoutMs: left() - 10000 }));
+        const fixed = extract(await gen(provider, key, u, { system, user: polishPrompt(locked, best.text, best.awkward), effort: REWRITE_EFFORT, timeoutMs: left() - 10000 }));
         const fails = fixed ? ruleChecks(locked, fixed, map) : [{ reason: 'no <rewrite> tag' }];
-        const j = fails.length ? null : await judge(key, u, original, restore(fixed, map), left() - 1000);
+        const j = fails.length ? null : await judge(provider, key, u, original, restore(fixed, map), left() - 1000);
         const better = !!j && !j.differences.length && j.awkward.length < best.awkward.length;
         history.push({ stage: 'polish', text: fixed ? restore(fixed, map) : '', passed: better,
           notes: j ? j.awkward.map((w) => w.phrase) : [], problems: [...fails.map((f) => f.reason), ...(j ? j.differences : [])] });
@@ -613,10 +678,10 @@ module.exports = async (req, res) => {
     const base = passing.find((c) => c.meaning) || [...cands].sort((x, y) => x.fails.length - y.fails.length)[0];
     const reasons = [...base.fails.map((f) => f.reason), ...(base.meaning || []).map((m) => `Meaning changed. ${m}`)];
     try {
-      const fixed = extract(await claude(key, u, { system, user: repairPrompt(locked, base.text, reasons), effort: REWRITE_EFFORT, timeoutMs: left() - 10000 }));
+      const fixed = extract(await gen(provider, key, u, { system, user: repairPrompt(locked, base.text, reasons), effort: REWRITE_EFFORT, timeoutMs: left() - 10000 }));
       if (fixed) {
         const fails = ruleChecks(locked, fixed, map);
-        const meaning = fails.length ? [] : (await judge(key, u, original, restore(fixed, map), left() - 1000)).differences;
+        const meaning = fails.length ? [] : (await judge(provider, key, u, original, restore(fixed, map), left() - 1000)).differences;
         history.push({ stage: 'repair', text: restore(fixed, map), passed: !fails.length && !meaning.length,
           problems: [...fails.map((f) => f.reason), ...meaning] });
         if (!fails.length && !meaning.length) return done('repaired', fixed);
@@ -630,4 +695,4 @@ module.exports = async (req, res) => {
   return done('kept_original', locked);
 };
 
-module.exports._test = { negations, polishPrompt, systemPrompt, rewritePrompt, DEFAULT_PROFILE, profileVoice, VOICE_STYLES, lock, restore, sentences, ruleChecks, stripFiller, score, numbers, extract, detectSpelling };
+module.exports._test = { negations, PROVIDERS, openaiCall, claudeCall, polishPrompt, systemPrompt, rewritePrompt, DEFAULT_PROFILE, profileVoice, VOICE_STYLES, lock, restore, sentences, ruleChecks, stripFiller, score, numbers, extract, detectSpelling };
