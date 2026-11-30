@@ -8,9 +8,6 @@
     },
     "api/essay.js": {
       "maxDuration": 60
-    },
-    "api/humanize.js": {
-      "maxDuration": 60
     }
   }
 }
