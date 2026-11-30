@@ -489,6 +489,8 @@ p{margin:0}
         <input type="file" id="huFile" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" class="sr">
         <div class="field"><label for="huTone" class="small">Tone</label>
           <select id="huTone"><option value="neutral">Neutral</option><option value="casual">Casual</option><option value="professional">Professional</option><option value="academic">Academic</option></select></div>
+        <div class="field"><label for="huProvider" class="small">AI to use</label>
+          <select id="huProvider"><option value="claude">Claude</option><option value="openai">OpenAI</option></select></div>
         <details class="hu-voice"><summary>Match a writing voice (optional) — paste 40+ words</summary>
           <div class="field"><label for="huVoice" class="small">Paste a few paragraphs of the author’s own writing — at least 40 words, up to about 800. It is read once, turned into a set of style rules, and every paragraph is then rewritten to match. The voice is copied, never the content. What you paste stays in this browser and is remembered for next time. With nothing here, the rewrite follows built-in rules for plain prose.</label>
             <textarea id="huVoice" rows="5"></textarea></div></details>
@@ -1170,6 +1172,8 @@ async function huReadFile(f){const n=(f.name||'').toLowerCase();hst('<span class
     $('#huText').value=t;$('#huText').dispatchEvent(new Event('input'));const w=esWords(t);
     hst('Loaded '+f.name+' ('+w+' words). '+(w>HU_MAX_WORDS?'That’s more than '+HU_MAX_WORDS+' words, so cut it down before you press Humanize.':'Check the paragraphs look right, then press Humanize.'),w>HU_MAX_WORDS?'err':'ok')}
   catch(e){hst(e.message||'That file couldn’t be read. Paste the text instead.','err')}}
+(()=>{const pv=$('#huProvider'),p=store.get('nataly-provider','');
+  if(p)pv.value=p; pv.addEventListener('change',()=>store.set('nataly-provider',pv.value))})();
 (()=>{const v=$('#huVoice'),saved=store.get('nataly-voice','');
   if(saved){v.value=saved;const d=v.closest('details');if(d)d.open=true}
   v.addEventListener('input',()=>store.set('nataly-voice',v.value.slice(0,12000)))})();
@@ -1200,16 +1204,16 @@ $('#huGo').onclick=async()=>{const text=$('#huText').value.trim(),n=esWords(text
   if(n>HU_MAX_WORDS){hst('That’s '+n+' words. Do at most '+HU_MAX_WORDS+' at a time.','err');return}
   const plan=huPlan(text),jobs=[];plan.forEach((b,bi)=>{if(!b.keep)b.chunks.forEach((c,ci)=>jobs.push({bi,ci,text:c}))});
   if(!jobs.length){hst('There are no full paragraphs to rewrite here. Headings, lists and very short lines are left as they are.','err');return}
-  const btn=$('#huGo');btn.disabled=true;const tone=$('#huTone').value,samples=$('#huVoice').value.trim(),usage={cost:0,calls:0},res={};
+  const btn=$('#huGo');btn.disabled=true;const tone=$('#huTone').value,provider=$('#huProvider').value,samples=$('#huVoice').value.trim(),usage={cost:0,calls:0},res={};
   const hupost=body=>fetch('/api/humanize',{method:'POST',headers:{'content-type':'application/json','x-nataly-pass':store.get('nataly-pass','teezakb5at')},body:JSON.stringify(body)});
   let profile=null;
   try{if(esWords(samples)>=40){hst('<span class="spin"></span>Reading the voice sample…');
-      const pr=await hupost({mode:'profile',samples});let pd={};try{pd=await pr.json()}catch(e){}
+      const pr=await hupost({mode:'profile',samples,provider});let pd={};try{pd=await pr.json()}catch(e){}
       if(pr.ok&&pd.profile){profile=pd.profile;if(pd.usage){usage.calls+=pd.usage.calls;if(pd.usage.cost!=null)usage.cost+=pd.usage.cost}}
       else hst('<span class="spin"></span>The voice sample couldn’t be read, so the rewrite uses the normal style…')}
     for(let k=0;k<jobs.length;k++){const j=jobs[k],prev=k?res[jobs[k-1].bi+':'+jobs[k-1].ci].final:'',next=jobs[k+1]?jobs[k+1].text:'';
       hst('<span class="spin"></span>Rewriting part '+(k+1)+' of '+jobs.length+'. Each part takes about 20 to 50 seconds…');
-      const r=await hupost({chunk:j.text,before:prev,after:next,tone,samples,profile});
+      const r=await hupost({chunk:j.text,before:prev,after:next,tone,samples,profile,provider});
       if(r.status===404||r.status===405)throw new Error('The humanizer only works on the live website, not in this preview.');
       let data={};try{data=await r.json()}catch(e){}
       if(!r.ok){if(r.status===504)data.error='That part took too long. Try again, or split it into shorter paragraphs.';throw new Error(data.error||'The humanizer had a problem ('+r.status+'). Try again.')}
